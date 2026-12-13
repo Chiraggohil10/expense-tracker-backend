@@ -11,6 +11,10 @@ const env = {
   adminEmail: (process.env.ADMIN_EMAIL || '').trim().toLowerCase(),
   adminPassword: process.env.ADMIN_PASSWORD || '',
   corsOrigin: process.env.CORS_ORIGIN || '*',
+  renderExternalUrl: (process.env.RENDER_EXTERNAL_URL || '').trim(),
+  appUrl: (process.env.APP_URL || '').trim(),
+  keepAliveEnabled: process.env.KEEP_ALIVE_ENABLED !== 'false',
+  keepAliveIntervalMs: parseInt(process.env.KEEP_ALIVE_INTERVAL_MS || '600000', 10),
 };
 
 /**
