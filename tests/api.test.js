@@ -324,6 +324,14 @@ describe('Expense Tracker Backend API Integration Tests', () => {
     assert.equal(bundleRes.body.businesses.length, 1);
     assert.equal(bundleRes.body.users.length, 2);
     assert.equal(bundleRes.body.dates.length, 2);
+
+    const pdfRes = await request(app)
+      .get(`/api/reports/pdf-data?businessId=${myBusinessId}`)
+      .set('Authorization', `Bearer ${user2Token}`);
+    assert.equal(pdfRes.status, 200);
+    assert.equal(pdfRes.body.totalAmount, 2900);
+    assert.equal(pdfRes.body.totalCount, 3);
+    assert.equal(pdfRes.body.expenses.length, 3);
   });
 
   it('should enforce Master Admin access restrictions and return admin reports', async () => {

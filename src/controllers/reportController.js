@@ -2,6 +2,9 @@ const mongoose = require('mongoose');
 const Business = require('../models/Business');
 const Expense = require('../models/Expense');
 const asyncHandler = require('../utils/asyncHandler');
+const { buildDateRangeFilter } = require('../utils/dateUtils');
+const { assertValidObjectId, escapeRegex } = require('../utils/validators');
+const { requireBusinessExists } = require('../services/businessAccessService');
 const {
   getBusinessSummaryReport,
   getUserSummaryReport,
@@ -166,10 +169,56 @@ const getSummaryBundle = asyncHandler(async (req, res) => {
   res.json({ success: true, ...bundle });
 });
 
+/**
+ * GET /api/reports/pdf-data
+ * Returns all matching expenses (unpaginated up to 2000 rows) + total for PDF generation.
+ */
+const getPdfData = asyncHandler(async (req, res) => {
+  const { businessId, userId, startDate, endDate, search } = req.query;
+  const filter = {};
+
+  if (businessId) {
+    const business = await requireBusinessExists(businessId);
+    filter.businessId = business._id;
+  }
+
+  if (userId) {
+    filter.addedBy = assertValidObjectId(userId, 'userId');
+  }
+
+  const dateRange = buildDateRangeFilter(startDate, endDate);
+  if (dateRange) {
+    filter.createdAt = dateRange;
+  }
+
+  if (search && search.trim()) {
+    filter.expenseName = { $regex: escapeRegex(search.trim()), $options: 'i' };
+  }
+
+  const expenses = await Expense.find(filter)
+    .populate('businessId', 'name')
+    .populate('addedBy', 'name email')
+    .sort({ createdAt: -1, _id: -1 })
+    .limit(2000)
+    .lean();
+
+  const totalAmount =
+    Math.round(expenses.reduce((sum, item) => sum + (item.amount || 0), 0) * 100) /
+    100;
+
+  res.json({
+    success: true,
+    totalAmount,
+    totalCount: expenses.length,
+    expenses,
+  });
+});
+
 module.exports = {
   getDashboard,
   getBusinessSummary,
   getUserSummary,
   getDateSummary,
   getSummaryBundle,
+  getPdfData,
 };

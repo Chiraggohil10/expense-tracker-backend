@@ -5,6 +5,7 @@ const {
   getUserSummary,
   getDateSummary,
   getSummaryBundle,
+  getPdfData,
 } = require('../controllers/reportController');
 const { protect } = require('../middleware/authMiddleware');
 
@@ -17,5 +18,6 @@ router.get('/business-summary', getBusinessSummary);
 router.get('/user-summary', getUserSummary);
 router.get('/date-summary', getDateSummary);
 router.get('/summary-bundle', getSummaryBundle);
+router.get('/pdf-data', getPdfData);
 
 module.exports = router;
