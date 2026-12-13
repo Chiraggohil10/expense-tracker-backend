@@ -2,8 +2,13 @@ const dotenv = require('dotenv');
 
 dotenv.config();
 
+const parsedKeepAliveInterval = parseInt(
+  process.env.KEEP_ALIVE_INTERVAL_MS || '600000',
+  10
+);
+
 const env = {
-  port: parseInt(process.env.PORT || '5000', 10),
+  port: parseInt(process.env.PORT || '5000', 10) || 5000,
   nodeEnv: process.env.NODE_ENV || 'development',
   mongoUri: process.env.MONGODB_URI || '',
   jwtSecret: process.env.JWT_SECRET || '',
@@ -14,7 +19,10 @@ const env = {
   renderExternalUrl: (process.env.RENDER_EXTERNAL_URL || '').trim(),
   appUrl: (process.env.APP_URL || '').trim(),
   keepAliveEnabled: process.env.KEEP_ALIVE_ENABLED !== 'false',
-  keepAliveIntervalMs: parseInt(process.env.KEEP_ALIVE_INTERVAL_MS || '600000', 10),
+  keepAliveIntervalMs:
+    Number.isFinite(parsedKeepAliveInterval) && parsedKeepAliveInterval >= 60000
+      ? parsedKeepAliveInterval
+      : 600000,
 };
 
 /**

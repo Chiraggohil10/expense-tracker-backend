@@ -1,6 +1,5 @@
-const mongoose = require('mongoose');
-const Business = require('../models/Business');
 const Expense = require('../models/Expense');
+const Income = require('../models/Income');
 const asyncHandler = require('../utils/asyncHandler');
 const { buildDateRangeFilter } = require('../utils/dateUtils');
 const { assertValidObjectId, escapeRegex } = require('../utils/validators');
@@ -11,76 +10,33 @@ const {
   getDateSummaryReport,
   getSummaryBundleReport,
 } = require('../services/reportService');
+const { getFinancialOverview } = require('../services/financeService');
 
 /**
  * GET /api/reports/dashboard
- * Single-facet aggregation + recent expenses + business count for fast dashboard load.
+ * Dashboard financial cards (Investment, Income, Received, Pending Receivable, Profit),
+ * business-wise breakdown, and recent expenses & incomes.
  */
 const getDashboard = asyncHandler(async (req, res) => {
   const isAdmin = req.user.role === 'admin';
-  const myUserObjectId =
-    !isAdmin && mongoose.Types.ObjectId.isValid(req.user._id)
-      ? new mongoose.Types.ObjectId(req.user._id)
-      : null;
+  const { businessId } = req.query;
+  const myUserIdStr = !isAdmin ? req.user._id.toString() : null;
 
-  const facetStages = {
-    overall: [
-      {
-        $group: {
-          _id: null,
-          totalExpenses: { $sum: 1 },
-          totalAmountSpent: { $sum: '$amount' },
-        },
-      },
-    ],
-    businessTotals: [
-      {
-        $group: {
-          _id: '$businessId',
-          totalAmount: { $sum: '$amount' },
-          expenseCount: { $sum: 1 },
-        },
-      },
-      {
-        $lookup: {
-          from: 'businesses',
-          localField: '_id',
-          foreignField: '_id',
-          pipeline: [{ $project: { name: 1 } }],
-          as: 'business',
-        },
-      },
-      { $unwind: '$business' },
-      {
-        $project: {
-          _id: 0,
-          businessId: '$_id',
-          businessName: '$business.name',
-          totalAmount: { $round: ['$totalAmount', 2] },
-          expenseCount: 1,
-        },
-      },
-      { $sort: { totalAmount: -1, businessName: 1 } },
-    ],
-  };
-
-  if (myUserObjectId) {
-    facetStages.mine = [
-      { $match: { addedBy: myUserObjectId } },
-      {
-        $group: {
-          _id: null,
-          count: { $sum: 1 },
-          amount: { $sum: '$amount' },
-        },
-      },
-    ];
+  const entryFilter = {};
+  if (businessId) {
+    const business = await requireBusinessExists(businessId);
+    entryFilter.businessId = business._id;
   }
 
-  const [totalBusinesses, expenseFacetResult, recentExpenses] = await Promise.all([
-    Business.countDocuments(),
-    Expense.aggregate([{ $facet: facetStages }]),
-    Expense.find()
+  const [finance, recentExpenses, recentIncomes] = await Promise.all([
+    getFinancialOverview({ businessId }),
+    Expense.find(entryFilter)
+      .populate('businessId', 'name')
+      .populate('addedBy', 'name email')
+      .sort({ createdAt: -1, _id: -1 })
+      .limit(5)
+      .lean(),
+    Income.find(entryFilter)
       .populate('businessId', 'name')
       .populate('addedBy', 'name email')
       .sort({ createdAt: -1, _id: -1 })
@@ -88,31 +44,51 @@ const getDashboard = asyncHandler(async (req, res) => {
       .lean(),
   ]);
 
-  const facet = expenseFacetResult[0] || {};
-  const overall = facet.overall?.[0];
-  const mine = facet.mine?.[0];
+  const myFinance = myUserIdStr
+    ? finance.userFinancials.find((u) => u.userId.toString() === myUserIdStr)
+    : null;
 
-  const totalExpenses = overall ? overall.totalExpenses : 0;
-  const totalAmountSpent = overall
-    ? Math.round(overall.totalAmountSpent * 100) / 100
-    : 0;
-
-  const myAddedExpenses = mine
-    ? {
-        count: mine.count,
-        amount: Math.round(mine.amount * 100) / 100,
-      }
-    : { count: 0, amount: 0 };
+  const businessTotals = finance.businessBreakdown.map((b) => ({
+    businessId: b.businessId,
+    businessName: b.businessName,
+    totalAmount: b.totalExpense,
+    expenseCount: b.expenseCount,
+    totalIncome: b.totalIncome,
+    incomeCount: b.incomeCount,
+    assignedIncome: b.assignedIncome,
+    unassignedIncome: b.unassignedIncome,
+    profit: b.profit,
+    profitPerUser: b.profitPerUser,
+    remainingCost: b.remainingCost,
+    users: b.users,
+  }));
 
   res.json({
     success: true,
     dashboard: {
-      totalBusinesses,
-      totalExpenses,
-      totalAmountSpent,
-      myAddedExpenses,
+      totalBusinesses: finance.totals.totalBusinesses,
+      totalExpenses: finance.totals.totalExpensesCount,
+      totalAmountSpent: finance.totals.totalExpense,
+      myAddedExpenses: myFinance
+        ? { count: myFinance.expenseCount, amount: myFinance.invested }
+        : { count: 0, amount: 0 },
+      totalIncome: finance.totals.totalIncome,
+      totalIncomesCount: finance.totals.totalIncomesCount,
+      assignedIncome: finance.totals.assignedIncome,
+      unassignedIncome: finance.totals.unassignedIncome,
+      profit: finance.totals.profit,
+      profitPerUser: finance.totals.profitPerUser,
+      myReceivedIncome: myFinance
+        ? myFinance.received
+        : finance.totals.assignedIncome,
+      myProfitShare: myFinance ? myFinance.profitShare : 0,
+      myPendingReceivable: myFinance
+        ? myFinance.pendingReceivable
+        : finance.totals.totalPendingReceivable,
+      userFinancials: finance.userFinancials,
       recentExpenses,
-      businessTotals: facet.businessTotals || [],
+      recentIncomes,
+      businessTotals,
     },
   });
 });
@@ -159,14 +135,21 @@ const getDateSummary = asyncHandler(async (req, res) => {
  */
 const getSummaryBundle = asyncHandler(async (req, res) => {
   const { businessId, userId, startDate, endDate } = req.query;
-  const bundle = await getSummaryBundleReport({
-    businessId,
-    filterUserId: userId,
-    startDate,
-    endDate,
-  });
+  const [bundle, finance] = await Promise.all([
+    getSummaryBundleReport({
+      businessId,
+      filterUserId: userId,
+      startDate,
+      endDate,
+    }),
+    getFinancialOverview({ businessId, startDate, endDate }),
+  ]);
 
-  res.json({ success: true, ...bundle });
+  res.json({
+    success: true,
+    ...bundle,
+    financialOverview: finance,
+  });
 });
 
 /**
@@ -191,7 +174,7 @@ const getPdfData = asyncHandler(async (req, res) => {
     filter.createdAt = dateRange;
   }
 
-  if (search && search.trim()) {
+  if (typeof search === 'string' && search.trim()) {
     filter.expenseName = { $regex: escapeRegex(search.trim()), $options: 'i' };
   }
 

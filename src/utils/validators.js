@@ -31,10 +31,11 @@ function assertValidEmail(email) {
 
 function assertPositiveAmount(value) {
   const num = Number(value);
-  if (!Number.isFinite(num) || num <= 0) {
+  const rounded = Math.round(num * 100) / 100;
+  if (!Number.isFinite(num) || rounded <= 0) {
     throw new AppError('Amount must be a positive number greater than 0', 400);
   }
-  return Math.round(num * 100) / 100;
+  return rounded;
 }
 
 function escapeRegex(str) {

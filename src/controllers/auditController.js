@@ -8,18 +8,22 @@ const { assertValidObjectId, parsePagination } = require('../utils/validators');
  * Single-facet query for paginated audit logs + totalCount.
  */
 const getAuditLogs = asyncHandler(async (req, res) => {
-  const { action, entityType, userId, startDate, endDate } = req.query;
+  const { action, entityType, userId, businessId, startDate, endDate } = req.query;
   const { page, limit, skip } = parsePagination(req.query);
 
   const filter = {};
 
-  if (action && ['EDIT', 'DELETE'].includes(action.toUpperCase())) {
+  if (businessId) {
+    filter.businessId = assertValidObjectId(businessId, 'businessId');
+  }
+
+  if (typeof action === 'string' && ['EDIT', 'DELETE'].includes(action.toUpperCase())) {
     filter.action = action.toUpperCase();
   }
 
   if (
-    entityType &&
-    ['EXPENSE', 'BUSINESS', 'EXPENSE_NAME'].includes(entityType.toUpperCase())
+    typeof entityType === 'string' &&
+    ['EXPENSE', 'INCOME', 'BUSINESS', 'EXPENSE_NAME'].includes(entityType.toUpperCase())
   ) {
     filter.entityType = entityType.toUpperCase();
   }

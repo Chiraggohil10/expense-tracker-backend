@@ -11,7 +11,7 @@ const expenseNameSchema = new mongoose.Schema(
     businessId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Business',
-      required: true,
+      required: false,
     },
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
@@ -28,6 +28,6 @@ const expenseNameSchema = new mongoose.Schema(
   }
 );
 
-expenseNameSchema.index({ businessId: 1, name: 1 });
+expenseNameSchema.index({ name: 1 });
 
 module.exports = mongoose.model('ExpenseName', expenseNameSchema);

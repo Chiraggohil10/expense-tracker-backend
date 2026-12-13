@@ -29,6 +29,13 @@ function errorHandler(err, _req, res, _next) {
     message = `Invalid ${err.path || 'identifier'}`;
   }
 
+  if (statusCode >= 500) {
+    console.error('Unhandled API Error:', err);
+    if (process.env.NODE_ENV === 'production' && !err.isOperational) {
+      message = 'Internal server error';
+    }
+  }
+
   res.status(statusCode).json({
     success: false,
     message,

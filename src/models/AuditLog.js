@@ -4,7 +4,7 @@ const auditLogSchema = new mongoose.Schema(
   {
     entityType: {
       type: String,
-      enum: ['EXPENSE', 'BUSINESS', 'EXPENSE_NAME'],
+      enum: ['EXPENSE', 'INCOME', 'BUSINESS', 'EXPENSE_NAME'],
       required: true,
     },
     entityId: {
@@ -58,6 +58,7 @@ const auditLogSchema = new mongoose.Schema(
 );
 
 auditLogSchema.index({ createdAt: -1, _id: -1 });
+auditLogSchema.index({ businessId: 1, createdAt: -1, _id: -1 });
 auditLogSchema.index({ entityType: 1, createdAt: -1, _id: -1 });
 auditLogSchema.index({ action: 1, createdAt: -1, _id: -1 });
 auditLogSchema.index({ performedBy: 1, createdAt: -1, _id: -1 });

@@ -3,7 +3,9 @@ const Business = require('../models/Business');
 const asyncHandler = require('../utils/asyncHandler');
 const { assertValidObjectId } = require('../utils/validators');
 const { queryPaginatedExpenses } = require('../services/expenseQueryService');
+const { queryPaginatedIncomes } = require('./incomeController');
 const { getSummaryBundleReport } = require('../services/reportService');
+const { getFinancialOverview } = require('../services/financeService');
 
 /**
  * GET /api/admin/users
@@ -57,8 +59,26 @@ const getAllExpenses = asyncHandler(async (req, res) => {
 });
 
 /**
+ * GET /api/admin/incomes
+ * Lists all income entries across all businesses with filters and pagination.
+ */
+const getAllIncomes = asyncHandler(async (req, res) => {
+  const baseFilter = {};
+  if (req.query.businessId) {
+    baseFilter.businessId = assertValidObjectId(req.query.businessId, 'businessId');
+  }
+
+  const result = await queryPaginatedIncomes(baseFilter, req.query);
+
+  res.json({
+    success: true,
+    ...result,
+  });
+});
+
+/**
  * GET /api/admin/reports
- * Combined business-wise, user-wise, and date-wise summaries across the entire system.
+ * Combined business-wise, user-wise, date-wise, and financial summaries across the system.
  */
 const getAdminReports = asyncHandler(async (req, res) => {
   const { businessId, userId, startDate, endDate } = req.query;
@@ -69,8 +89,9 @@ const getAdminReports = asyncHandler(async (req, res) => {
     endDate,
   };
 
-  const [bundle, totalUsers, totalBusinesses] = await Promise.all([
+  const [bundle, finance, totalUsers, totalBusinesses] = await Promise.all([
     getSummaryBundleReport(params),
+    getFinancialOverview({ businessId, startDate, endDate }),
     User.countDocuments(),
     Business.countDocuments(),
   ]);
@@ -86,6 +107,7 @@ const getAdminReports = asyncHandler(async (req, res) => {
     businessSummary: bundle.businesses,
     userSummary: bundle.users,
     dateSummary: bundle.dates,
+    financialOverview: finance,
   });
 });
 
@@ -93,5 +115,6 @@ module.exports = {
   getAllUsers,
   getAllBusinesses,
   getAllExpenses,
+  getAllIncomes,
   getAdminReports,
 };

@@ -3,6 +3,7 @@ const {
   getAllUsers,
   getAllBusinesses,
   getAllExpenses,
+  getAllIncomes,
   getAdminReports,
 } = require('../controllers/adminController');
 const { protect } = require('../middleware/authMiddleware');
@@ -15,6 +16,7 @@ router.use(protect, requireAdmin);
 router.get('/users', getAllUsers);
 router.get('/businesses', getAllBusinesses);
 router.get('/expenses', getAllExpenses);
+router.get('/incomes', getAllIncomes);
 router.get('/reports', getAdminReports);
 
 module.exports = router;

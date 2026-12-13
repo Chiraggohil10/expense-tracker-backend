@@ -45,13 +45,10 @@ const createExpense = asyncHandler(async (req, res) => {
   const expenseNameId = assertValidObjectId(req.body.expenseNameId, 'expenseNameId');
   const expenseDate = parseExpenseDate(req.body.date);
 
-  const expenseNameDoc = await ExpenseName.findOne({
-    _id: expenseNameId,
-    businessId: business._id,
-  }).lean();
+  const expenseNameDoc = await ExpenseName.findById(expenseNameId).lean();
 
   if (!expenseNameDoc) {
-    throw new AppError('Expense name not found for the selected business', 404);
+    throw new AppError('Expense name not found', 404);
   }
 
   const created = await Expense.create({
@@ -110,31 +107,33 @@ const updateExpense = asyncHandler(async (req, res) => {
     updateFields.amount = assertPositiveAmount(req.body.amount);
   }
 
-  if (req.body.date !== undefined) {
+  if (req.body.date !== undefined && req.body.date !== null && req.body.date !== '') {
     updateFields.createdAt = parseExpenseDate(req.body.date);
   }
 
   if (req.body.expenseNameId) {
     const targetExpenseNameId = assertValidObjectId(req.body.expenseNameId, 'expenseNameId');
-    const expenseNameDoc = await ExpenseName.findOne({
-      _id: targetExpenseNameId,
-      businessId: updateFields.businessId,
-    }).lean();
+    const expenseNameDoc = await ExpenseName.findById(targetExpenseNameId).lean();
 
     if (expenseNameDoc) {
       updateFields.expenseNameId = expenseNameDoc._id;
       updateFields.expenseName = expenseNameDoc.name;
     } else {
-      throw new AppError('Expense name not found for the selected business', 404);
+      throw new AppError('Expense name not found', 404);
     }
   }
 
   const updated = await Expense.findByIdAndUpdate(id, updateFields, {
     new: true,
+    runValidators: true,
   })
     .populate('businessId', 'name')
     .populate('addedBy', 'name email')
     .lean();
+
+  if (!updated) {
+    throw new AppError('Expense not found', 404);
+  }
 
   const prevData = {
     businessName: previousBusiness?.name || '',

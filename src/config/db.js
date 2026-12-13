@@ -5,6 +5,9 @@ const mongoose = require('mongoose');
  */
 async function connectDB(uri) {
   mongoose.set('strictQuery', true);
+  mongoose.connection.on('error', (err) => {
+    console.error('MongoDB runtime connection error:', err.message);
+  });
   await mongoose.connect(uri, {
     minPoolSize: 2,
     maxPoolSize: 10,

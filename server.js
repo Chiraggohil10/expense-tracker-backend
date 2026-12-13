@@ -45,6 +45,10 @@ async function startServer() {
   }
 }
 
+process.on('unhandledRejection', (err) => {
+  console.error('Unhandled Promise Rejection:', err?.message || err);
+});
+
 process.on('SIGINT', () => void shutdown('SIGINT'));
 process.on('SIGTERM', () => void shutdown('SIGTERM'));
 

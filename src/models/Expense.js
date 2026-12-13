@@ -44,6 +44,7 @@ const expenseSchema = new mongoose.Schema(
 
 expenseSchema.index({ businessId: 1, createdAt: -1, _id: -1 });
 expenseSchema.index({ addedBy: 1, createdAt: -1, _id: -1 });
+expenseSchema.index({ expenseNameId: 1 });
 expenseSchema.index({ createdAt: -1, _id: -1 });
 
 module.exports = mongoose.model('Expense', expenseSchema);

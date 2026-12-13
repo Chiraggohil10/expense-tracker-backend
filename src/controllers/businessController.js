@@ -1,6 +1,6 @@
 const Business = require('../models/Business');
 const Expense = require('../models/Expense');
-const ExpenseName = require('../models/ExpenseName');
+const Income = require('../models/Income');
 const User = require('../models/User');
 const AppError = require('../utils/AppError');
 const asyncHandler = require('../utils/asyncHandler');
@@ -95,15 +95,21 @@ const updateBusiness = asyncHandler(async (req, res) => {
 const deleteBusiness = asyncHandler(async (req, res) => {
   const business = await requireBusinessExists(req.params.id);
 
-  const linkedCount = await Expense.countDocuments({ businessId: business._id });
-  if (linkedCount > 0) {
+  const [linkedExpenses, linkedIncomes] = await Promise.all([
+    Expense.countDocuments({ businessId: business._id }),
+    Income.countDocuments({ businessId: business._id }),
+  ]);
+
+  if (linkedExpenses > 0 || linkedIncomes > 0) {
+    const parts = [];
+    if (linkedExpenses > 0) parts.push(`${linkedExpenses} expense(s)`);
+    if (linkedIncomes > 0) parts.push(`${linkedIncomes} income(s)`);
     throw new AppError(
-      `Cannot delete business because it has ${linkedCount} linked expense(s).`,
+      `Cannot delete business because it has ${parts.join(' and ')} linked.`,
       400
     );
   }
 
-  await ExpenseName.deleteMany({ businessId: business._id });
   await Business.deleteOne({ _id: business._id });
 
   await recordAuditLog({

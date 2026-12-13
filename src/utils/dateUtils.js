@@ -13,9 +13,10 @@ function parseExpenseDate(input) {
   }
 
   if (typeof input === 'string' && DATE_ONLY_REGEX.test(input.trim())) {
-    const date = new Date(`${input.trim()}T00:00:00.000Z`);
-    if (Number.isNaN(date.getTime())) {
-      throw new AppError('Invalid date format. Expected YYYY-MM-DD', 400);
+    const trimmed = input.trim();
+    const date = new Date(`${trimmed}T00:00:00.000Z`);
+    if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== trimmed) {
+      throw new AppError('Invalid calendar date. Expected YYYY-MM-DD', 400);
     }
     return date;
   }

@@ -1,4 +1,5 @@
 const jwt = require('jsonwebtoken');
+const mongoose = require('mongoose');
 const { env } = require('../config/env');
 const User = require('../models/User');
 const AppError = require('../utils/AppError');
@@ -33,6 +34,10 @@ const protect = asyncHandler(async (req, _res, next) => {
       role: 'admin',
     };
     return next();
+  }
+
+  if (!decoded.userId || !mongoose.Types.ObjectId.isValid(decoded.userId)) {
+    throw new AppError('Invalid or expired session. Please log in again.', 401);
   }
 
   const user = await User.findById(decoded.userId).select('_id name email role').lean();

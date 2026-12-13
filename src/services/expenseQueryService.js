@@ -24,7 +24,7 @@ async function queryPaginatedExpenses(baseFilter, query) {
     filter.createdAt = dateRange;
   }
 
-  if (search && search.trim()) {
+  if (typeof search === 'string' && search.trim()) {
     filter.expenseName = { $regex: escapeRegex(search.trim()), $options: 'i' };
   }
 

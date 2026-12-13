@@ -159,31 +159,31 @@ describe('Expense Tracker Backend API Integration Tests', () => {
     assert.equal(delEmpty.status, 200);
   });
 
-  it('should manage shared expense names and prevent duplicates or deleting used ones', async () => {
+  it('should manage common expense names across businesses and prevent duplicates or deleting used ones', async () => {
     const n1 = await request(app)
       .post('/api/expense-names')
       .set('Authorization', `Bearer ${chiragToken}`)
-      .send({ name: 'Petrol', businessId: myBusinessId });
+      .send({ name: 'Petrol' });
     assert.equal(n1.status, 201);
     petrolId = n1.body.expenseName._id;
 
     const dup = await request(app)
       .post('/api/expense-names')
       .set('Authorization', `Bearer ${user2Token}`)
-      .send({ name: 'petrol', businessId: myBusinessId });
+      .send({ name: 'petrol' });
     assert.equal(dup.status, 409);
 
     const n2 = await request(app)
       .post('/api/expense-names')
       .set('Authorization', `Bearer ${user2Token}`)
-      .send({ name: 'Food', businessId: myBusinessId });
+      .send({ name: 'Food' });
     assert.equal(n2.status, 201);
     foodId = n2.body.expenseName._id;
 
     const n3 = await request(app)
       .post('/api/expense-names')
       .set('Authorization', `Bearer ${chiragToken}`)
-      .send({ name: 'Unused Temp', businessId: myBusinessId });
+      .send({ name: 'Unused Temp' });
     assert.equal(n3.status, 201);
     unusedNameId = n3.body.expenseName._id;
 
@@ -355,5 +355,143 @@ describe('Expense Tracker Backend API Integration Tests', () => {
     assert.equal(adminDashboard.body.dashboard.totalBusinesses, 1);
     assert.equal(adminDashboard.body.dashboard.totalExpenses, 3);
     assert.equal(adminDashboard.body.dashboard.totalAmountSpent, 2900);
+
+    const filteredDashboard = await request(app)
+      .get(`/api/reports/dashboard?businessId=${myBusinessId}`)
+      .set('Authorization', `Bearer ${chiragToken}`);
+    assert.equal(filteredDashboard.status, 200);
+    assert.equal(filteredDashboard.body.dashboard.totalBusinesses, 1);
+    assert.equal(filteredDashboard.body.dashboard.totalExpenses, 3);
+  });
+
+  it('should enforce proportional investment-first recovery, equal profit split, and overdraw protection', async () => {
+    // Current expenses in myBusinessId: Chirag = 2600, User 2 = 300 (Total = 2900)
+    // 1. Add PENDING income of ₹1,000
+    const incPending = await request(app)
+      .post('/api/incomes')
+      .set('Authorization', `Bearer ${user2Token}`)
+      .send({
+        businessId: myBusinessId,
+        amount: 1000,
+        note: 'Online Payment 1',
+        date: '2026-12-13',
+        allocationType: 'PENDING',
+      });
+    assert.equal(incPending.status, 201);
+    assert.equal(incPending.body.income.allocationType, 'PENDING');
+    const pendingId = incPending.body.income._id;
+
+    // Dashboard shows totalIncome = 1000, unassignedIncome = 1000, Chirag pending = 2600
+    const dashBefore = await request(app)
+      .get(`/api/reports/dashboard?businessId=${myBusinessId}`)
+      .set('Authorization', `Bearer ${chiragToken}`);
+    assert.equal(dashBefore.status, 200);
+    assert.equal(dashBefore.body.dashboard.totalIncome, 1000);
+    assert.equal(dashBefore.body.dashboard.unassignedIncome, 1000);
+    assert.equal(dashBefore.body.dashboard.myPendingReceivable, 2600);
+
+    // 2. Reject assigning full ₹1,000 to User 2 (User 2 max receivable is ₹300)
+    const blockOverdraw = await request(app)
+      .put(`/api/incomes/${pendingId}`)
+      .set('Authorization', `Bearer ${chiragToken}`)
+      .send({
+        allocationType: 'SINGLE',
+        allocations: [{ userId: user2Id }],
+      });
+    assert.equal(blockOverdraw.status, 400);
+
+    // Reject legacy EQUAL / CUSTOM modes
+    const blockLegacyMode = await request(app)
+      .post('/api/incomes')
+      .set('Authorization', `Bearer ${chiragToken}`)
+      .send({
+        businessId: myBusinessId,
+        amount: 500,
+        allocationType: 'EQUAL',
+        allocations: [{ userId: chiragId }, { userId: user2Id }],
+      });
+    assert.equal(blockLegacyMode.status, 400);
+
+    // 3. Assign the pending ₹1,000 income to Chirag (SINGLE) -> Chirag pending drops 2600 -> 1600
+    const assignChirag = await request(app)
+      .put(`/api/incomes/${pendingId}`)
+      .set('Authorization', `Bearer ${chiragToken}`)
+      .send({
+        allocationType: 'SINGLE',
+        allocations: [{ userId: chiragId }],
+      });
+    assert.equal(assignChirag.status, 200);
+    assert.equal(assignChirag.body.income.allocations[0].amount, 1000);
+
+    const dashAfterSingle = await request(app)
+      .get(`/api/reports/dashboard?businessId=${myBusinessId}`)
+      .set('Authorization', `Bearer ${chiragToken}`);
+    assert.equal(dashAfterSingle.body.dashboard.myReceivedIncome, 1000);
+    assert.equal(dashAfterSingle.body.dashboard.myPendingReceivable, 1600);
+    assert.equal(dashAfterSingle.body.dashboard.profit, 0);
+
+    // 4. Add ₹3,000 income with AUTO -> clears remaining investments (Chirag 1600, User 2 300)
+    // and splits remaining profit (1100) equally (550 each): Chirag = 2150, User 2 = 850.
+    const incAuto = await request(app)
+      .post('/api/incomes')
+      .set('Authorization', `Bearer ${chiragToken}`)
+      .send({
+        businessId: myBusinessId,
+        amount: 3000,
+        note: 'Online Payment 2',
+        date: '2026-12-13',
+        allocationType: 'AUTO',
+      });
+    assert.equal(incAuto.status, 201);
+    assert.equal(incAuto.body.income.allocations.length, 2);
+    const chiragAuto = incAuto.body.income.allocations.find(
+      (a) => a.userId === chiragId
+    );
+    const user2Auto = incAuto.body.income.allocations.find(
+      (a) => a.userId === user2Id
+    );
+    assert.equal(chiragAuto.amount, 2150);
+    assert.equal(user2Auto.amount, 850);
+
+    const dashProfit = await request(app)
+      .get(`/api/reports/dashboard?businessId=${myBusinessId}`)
+      .set('Authorization', `Bearer ${chiragToken}`);
+    assert.equal(dashProfit.body.dashboard.totalIncome, 4000);
+    assert.equal(dashProfit.body.dashboard.profit, 1100);
+    assert.equal(dashProfit.body.dashboard.profitPerUser, 550);
+    assert.equal(dashProfit.body.dashboard.myProfitShare, 550);
+    assert.equal(dashProfit.body.dashboard.myReceivedIncome, 3150);
+    assert.equal(dashProfit.body.dashboard.myPendingReceivable, 0);
+
+    const dashUser2 = await request(app)
+      .get(`/api/reports/dashboard?businessId=${myBusinessId}`)
+      .set('Authorization', `Bearer ${user2Token}`);
+    assert.equal(dashUser2.body.dashboard.myReceivedIncome, 850);
+    assert.equal(dashUser2.body.dashboard.myPendingReceivable, 0);
+
+    // 5. Preview endpoint after investments are cleared splits next ₹500 profit equally (250/250)
+    const previewRes = await request(app)
+      .post('/api/incomes/preview')
+      .set('Authorization', `Bearer ${chiragToken}`)
+      .send({ businessId: myBusinessId, amount: 500 });
+    assert.equal(previewRes.status, 200);
+    assert.equal(previewRes.body.autoAllocations.length, 2);
+    assert.equal(previewRes.body.autoAllocations[0].amount, 250);
+    assert.equal(previewRes.body.autoAllocations[1].amount, 250);
+
+    // 6. Verify Audit Log captured INCOME edit & Admin can view /api/admin/incomes
+    const incomeAudit = await request(app)
+      .get('/api/audit-logs?entityType=INCOME')
+      .set('Authorization', `Bearer ${user2Token}`);
+    assert.equal(incomeAudit.status, 200);
+    assert.equal(incomeAudit.body.logs.length, 1);
+    assert.equal(incomeAudit.body.logs[0].action, 'EDIT');
+
+    const adminIncomes = await request(app)
+      .get('/api/admin/incomes')
+      .set('Authorization', `Bearer ${adminToken}`);
+    assert.equal(adminIncomes.status, 200);
+    assert.equal(adminIncomes.body.totalAmount, 4000);
+    assert.equal(adminIncomes.body.incomes.length, 2);
   });
 });
