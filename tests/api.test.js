@@ -339,5 +339,13 @@ describe('Expense Tracker Backend API Integration Tests', () => {
     assert.equal(adminReports.body.totals.totalUsers, 2);
     assert.equal(adminReports.body.totals.totalBusinesses, 1);
     assert.equal(adminReports.body.totals.grandTotal, 2900);
+
+    const adminDashboard = await request(app)
+      .get('/api/reports/dashboard')
+      .set('Authorization', `Bearer ${adminToken}`);
+    assert.equal(adminDashboard.status, 200);
+    assert.equal(adminDashboard.body.dashboard.totalBusinesses, 1);
+    assert.equal(adminDashboard.body.dashboard.totalExpenses, 3);
+    assert.equal(adminDashboard.body.dashboard.totalAmountSpent, 2900);
   });
 });

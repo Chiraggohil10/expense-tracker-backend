@@ -20,64 +20,63 @@ const getDashboard = asyncHandler(async (req, res) => {
       ? new mongoose.Types.ObjectId(req.user._id)
       : null;
 
-  const [totalBusinesses, expenseFacetResult, recentExpenses] = await Promise.all([
-    Business.countDocuments(),
-    Expense.aggregate([
+  const facetStages = {
+    overall: [
       {
-        $facet: {
-          overall: [
-            {
-              $group: {
-                _id: null,
-                totalExpenses: { $sum: 1 },
-                totalAmountSpent: { $sum: '$amount' },
-              },
-            },
-          ],
-          mine: myUserObjectId
-            ? [
-                { $match: { addedBy: myUserObjectId } },
-                {
-                  $group: {
-                    _id: null,
-                    count: { $sum: 1 },
-                    amount: { $sum: '$amount' },
-                  },
-                },
-              ]
-            : [{ $limit: 0 }],
-          businessTotals: [
-            {
-              $group: {
-                _id: '$businessId',
-                totalAmount: { $sum: '$amount' },
-                expenseCount: { $sum: 1 },
-              },
-            },
-            {
-              $lookup: {
-                from: 'businesses',
-                localField: '_id',
-                foreignField: '_id',
-                pipeline: [{ $project: { name: 1 } }],
-                as: 'business',
-              },
-            },
-            { $unwind: '$business' },
-            {
-              $project: {
-                _id: 0,
-                businessId: '$_id',
-                businessName: '$business.name',
-                totalAmount: { $round: ['$totalAmount', 2] },
-                expenseCount: 1,
-              },
-            },
-            { $sort: { totalAmount: -1, businessName: 1 } },
-          ],
+        $group: {
+          _id: null,
+          totalExpenses: { $sum: 1 },
+          totalAmountSpent: { $sum: '$amount' },
         },
       },
-    ]),
+    ],
+    businessTotals: [
+      {
+        $group: {
+          _id: '$businessId',
+          totalAmount: { $sum: '$amount' },
+          expenseCount: { $sum: 1 },
+        },
+      },
+      {
+        $lookup: {
+          from: 'businesses',
+          localField: '_id',
+          foreignField: '_id',
+          pipeline: [{ $project: { name: 1 } }],
+          as: 'business',
+        },
+      },
+      { $unwind: '$business' },
+      {
+        $project: {
+          _id: 0,
+          businessId: '$_id',
+          businessName: '$business.name',
+          totalAmount: { $round: ['$totalAmount', 2] },
+          expenseCount: 1,
+        },
+      },
+      { $sort: { totalAmount: -1, businessName: 1 } },
+    ],
+  };
+
+  if (myUserObjectId) {
+    facetStages.mine = [
+      { $match: { addedBy: myUserObjectId } },
+      {
+        $group: {
+          _id: null,
+          count: { $sum: 1 },
+          amount: { $sum: '$amount' },
+        },
+      },
+    ];
+  }
+
+  const [totalBusinesses, expenseFacetResult, recentExpenses] = await Promise.all([
+    Business.countDocuments(),
+    Expense.aggregate([{ $facet: facetStages }]),
     Expense.find()
       .populate('businessId', 'name')
       .populate('addedBy', 'name email')
